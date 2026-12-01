@@ -10,7 +10,8 @@ jobs:
       - name: Instalar dependencias del sistema
         run: |
           sudo apt-get update
-          sudo apt-get install -y meson ninja-build python3-mako python3-yaml glslang-tools bison flex curl cmake build-essential pkg-config
+          sudo apt-get install -y ninja-build python3-pip python3-mako python3-yaml glslang-tools bison flex curl cmake build-essential pkg-config
+          pip3 install --break-system-packages meson
 
       - name: Configurar Android NDK preinstalado
         run: |
