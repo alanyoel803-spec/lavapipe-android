@@ -10,20 +10,19 @@ jobs:
       - name: Instalar dependencias del sistema
         run: |
           sudo apt-get update
-          sudo apt-get install -y meson ninja-build python3-mako python3-yaml glslang-tools bison flex unzip curl cmake build-essential pkg-config
+          sudo apt-get install -y meson ninja-build python3-mako python3-yaml glslang-tools bison flex curl cmake build-essential pkg-config
 
-      - name: Descargar Android NDK r27c
+      - name: Configurar Android NDK preinstalado
         run: |
-          curl -sL https://google.com -o ndk.zip
-          unzip -q ndk.zip
-          mv android-ndk-r27c $HOME/ndk
+          echo "NDK_PATH=$ANDROID_NDK_LATEST_HOME" >> $GITHUB_ENV
+          ls -la $ANDROID_NDK_LATEST_HOME
 
       - name: Compilar LLVM estatico para Android arm64
         run: |
           git clone --depth 1 --branch llvmorg-19.1.7 https://github.com
           mkdir llvm-build && cd llvm-build
           cmake -G Ninja ../llvm-project/llvm \
-            -DCMAKE_TOOLCHAIN_FILE=$HOME/ndk/build/cmake/android.toolchain.cmake \
+            -DCMAKE_TOOLCHAIN_FILE=$NDK_PATH/build/cmake/android.toolchain.cmake \
             -DANDROID_ABI=arm64-v8a \
             -DANDROID_PLATFORM=android-35 \
             -DCMAKE_BUILD_TYPE=Release \
@@ -40,18 +39,16 @@ jobs:
 
       - name: Descargar Mesa 26.0.0
         run: |
-          curl -sL https://mesa3d.org -o mesa.tar.xz
-          tar -xf mesa.tar.xz
-          mv mesa-26.0.0 mesa
+          git clone --depth 1 --branch mesa-26.0.0 https://freedesktop.org
 
       - name: Configurar Cross-File para Android
         run: |
           cat <<EOF > android-aarch64.txt
           [binaries]
-          c = '$HOME/ndk/toolchains/llvm/prebuilt/linux-x86_64/bin/aarch64-linux-android35-clang'
-          cpp = '$HOME/ndk/toolchains/llvm/prebuilt/linux-x86_64/bin/aarch64-linux-android35-clang++'
-          ar = '$HOME/ndk/toolchains/llvm/prebuilt/linux-x86_64/bin/llvm-ar'
-          strip = '$HOME/ndk/toolchains/llvm/prebuilt/linux-x86_64/bin/llvm-strip'
+          c = '$NDK_PATH/toolchains/llvm/prebuilt/linux-x86_64/bin/aarch64-linux-android35-clang'
+          cpp = '$NDK_PATH/toolchains/llvm/prebuilt/linux-x86_64/bin/aarch64-linux-android35-clang++'
+          ar = '$NDK_PATH/toolchains/llvm/prebuilt/linux-x86_64/bin/llvm-ar'
+          strip = '$NDK_PATH/toolchains/llvm/prebuilt/linux-x86_64/bin/llvm-strip'
           llvm-config = '$HOME/llvm-android/bin/llvm-config'
 
           [host_machine]
@@ -81,7 +78,7 @@ jobs:
             -Dshared-llvm=disabled \
             -Dcpp_rtti=false
           ninja -C build
-          $HOME/ndk/toolchains/llvm/prebuilt/linux-x86_64/bin/llvm-strip build/src/gallium/targets/lavapipe/libvulkan_lvp.so
+          $NDK_PATH/toolchains/llvm/prebuilt/linux-x86_64/bin/llvm-strip build/src/gallium/targets/lavapipe/libvulkan_lvp.so
 
       - name: Subir archivo compilado
         uses: actions/upload-artifact@v4
