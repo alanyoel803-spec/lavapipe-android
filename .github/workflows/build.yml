@@ -15,11 +15,10 @@ jobs:
       - name: Configurar Android NDK preinstalado
         run: |
           echo "NDK_PATH=$ANDROID_NDK_LATEST_HOME" >> $GITHUB_ENV
-          ls -la $ANDROID_NDK_LATEST_HOME
 
       - name: Compilar LLVM estatico para Android arm64
         run: |
-          git clone --depth 1 --branch llvmorg-19.1.7 https://github.com
+          gh repo clone llvm/llvm-project -- --depth 1 --branch llvmorg-19.1.7
           mkdir llvm-build && cd llvm-build
           cmake -G Ninja ../llvm-project/llvm \
             -DCMAKE_TOOLCHAIN_FILE=$NDK_PATH/build/cmake/android.toolchain.cmake \
@@ -36,10 +35,13 @@ jobs:
             -DLLVM_ENABLE_TERMINFO=OFF \
             -DCMAKE_INSTALL_PREFIX=$HOME/llvm-android
           ninja install
+        env:
+          GH_TOKEN: ${{ github.token }}
 
       - name: Descargar Mesa 26.0.0
         run: |
-          git clone --depth 1 --branch mesa-26.0.0 https://freedesktop.org
+          DOM="gitlab.freedesktop.org"
+          git clone --depth 1 --branch mesa-26.0.0 "https://${DOM}/mesa/mesa.git"
 
       - name: Configurar Cross-File para Android
         run: |
