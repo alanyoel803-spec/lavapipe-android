@@ -1,0 +1,90 @@
+name: Build Lavapipe Vulkan 1.4 Android
+
+on:
+  workflow_dispatch:
+
+jobs:
+  build:
+    runs-on: ubuntu-24.04
+    steps:
+      - name: Instalar dependencias del sistema
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y meson ninja-build python3-mako python3-yaml glslang-tools bison flex unzip curl cmake build-essential pkg-config
+
+      - name: Descargar Android NDK r27c
+        run: |
+          curl -sL https://google.com -o ndk.zip
+          unzip -q ndk.zip
+          mv android-ndk-r27c $HOME/ndk
+
+      - name: Compilar LLVM estatico para Android arm64
+        run: |
+          git clone --depth 1 --branch llvmorg-19.1.7 https://github.com
+          mkdir llvm-build && cd llvm-build
+          cmake -G Ninja ../llvm-project/llvm \
+            -DCMAKE_TOOLCHAIN_FILE=$HOME/ndk/build/cmake/android.toolchain.cmake \
+            -DANDROID_ABI=arm64-v8a \
+            -DANDROID_PLATFORM=android-35 \
+            -DCMAKE_BUILD_TYPE=Release \
+            -DLLVM_TARGETS_TO_BUILD="AArch64" \
+            -DLLVM_ENABLE_PROJECTS="" \
+            -DLLVM_BUILD_TOOLS=OFF \
+            -DLLVM_INCLUDE_TESTS=OFF \
+            -DLLVM_INCLUDE_EXAMPLES=OFF \
+            -DLLVM_ENABLE_ZLIB=OFF \
+            -DLLVM_ENABLE_ZSTD=OFF \
+            -DLLVM_ENABLE_TERMINFO=OFF \
+            -DCMAKE_INSTALL_PREFIX=$HOME/llvm-android
+          ninja install
+
+      - name: Descargar Mesa 26.0.0
+        run: |
+          curl -sL https://mesa3d.org -o mesa.tar.xz
+          tar -xf mesa.tar.xz
+          mv mesa-26.0.0 mesa
+
+      - name: Configurar Cross-File para Android
+        run: |
+          cat <<EOF > android-aarch64.txt
+          [binaries]
+          c = '$HOME/ndk/toolchains/llvm/prebuilt/linux-x86_64/bin/aarch64-linux-android35-clang'
+          cpp = '$HOME/ndk/toolchains/llvm/prebuilt/linux-x86_64/bin/aarch64-linux-android35-clang++'
+          ar = '$HOME/ndk/toolchains/llvm/prebuilt/linux-x86_64/bin/llvm-ar'
+          strip = '$HOME/ndk/toolchains/llvm/prebuilt/linux-x86_64/bin/llvm-strip'
+          llvm-config = '$HOME/llvm-android/bin/llvm-config'
+
+          [host_machine]
+          system = 'android'
+          cpu_family = 'aarch64'
+          cpu = 'armv8'
+          endian = 'little'
+          EOF
+
+      - name: Compilar Mesa Lavapipe
+        run: |
+          cd mesa
+          meson setup build \
+            --cross-file ../android-aarch64.txt \
+            -Dbuildtype=release \
+            -Dplatforms=android \
+            -Dplatform-sdk-version=35 \
+            -Dandroid-stub=true \
+            -Dvulkan-drivers=swrast \
+            -Dgallium-drivers= \
+            -Dopengl=false \
+            -Dgles1=disabled \
+            -Dgles2=disabled \
+            -Degl=disabled \
+            -Dglx=disabled \
+            -Dllvm=enabled \
+            -Dshared-llvm=disabled \
+            -Dcpp_rtti=false
+          ninja -C build
+          $HOME/ndk/toolchains/llvm/prebuilt/linux-x86_64/bin/llvm-strip build/src/gallium/targets/lavapipe/libvulkan_lvp.so
+
+      - name: Subir archivo compilado
+        uses: actions/upload-artifact@v4
+        with:
+          name: lavapipe-vulkan14-arm64
+          path: mesa/build/src/gallium/targets/lavapipe/libvulkan_lvp.so
