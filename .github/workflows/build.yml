@@ -17,7 +17,15 @@ jobs:
         run: |
           echo "NDK_PATH=$ANDROID_NDK_LATEST_HOME" >> $GITHUB_ENV
 
+      - name: Cachear LLVM compilado
+        id: cache-llvm
+        uses: actions/cache@v4
+        with:
+          path: ~/llvm-android
+          key: llvm-19-android-arm64-v1
+
       - name: Compilar LLVM estatico para Android arm64
+        if: steps.cache-llvm.outputs.cache-hit != 'true'
         run: |
           gh repo clone llvm/llvm-project -- --depth 1 --branch llvmorg-19.1.7
           mkdir llvm-build && cd llvm-build
@@ -64,8 +72,10 @@ jobs:
       - name: Compilar Mesa Lavapipe
         run: |
           cd mesa
+          meson subprojects download libdrm
           meson setup build \
             --cross-file ../android-aarch64.txt \
+            --force-fallback-for=libdrm \
             -Dbuildtype=release \
             -Dplatforms=android \
             -Dplatform-sdk-version=35 \
@@ -79,7 +89,19 @@ jobs:
             -Dglx=disabled \
             -Dllvm=enabled \
             -Dshared-llvm=disabled \
-            -Dcpp_rtti=false
+            -Dcpp_rtti=false \
+            -Dlibdrm:intel=disabled \
+            -Dlibdrm:radeon=disabled \
+            -Dlibdrm:amdgpu=disabled \
+            -Dlibdrm:nouveau=disabled \
+            -Dlibdrm:vmwgfx=disabled \
+            -Dlibdrm:freedreno=disabled \
+            -Dlibdrm:vc4=disabled \
+            -Dlibdrm:etnaviv=disabled \
+            -Dlibdrm:tegra=disabled \
+            -Dlibdrm:man-pages=disabled \
+            -Dlibdrm:valgrind=disabled \
+            -Dlibdrm:tests=false
           ninja -C build
           $NDK_PATH/toolchains/llvm/prebuilt/linux-x86_64/bin/llvm-strip build/src/gallium/targets/lavapipe/libvulkan_lvp.so
 
