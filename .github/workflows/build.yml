@@ -47,11 +47,6 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
 
-      - name: Descargar Mesa 26.0.0
-        run: |
-          DOM="gitlab.freedesktop.org"
-          git clone --depth 1 --branch mesa-26.0.0 "https://${DOM}/mesa/mesa.git"
-
       - name: Configurar Cross-File para Android
         run: |
           cat <<EOF > android-aarch64.txt
@@ -60,6 +55,7 @@ jobs:
           cpp = '$NDK_PATH/toolchains/llvm/prebuilt/linux-x86_64/bin/aarch64-linux-android35-clang++'
           ar = '$NDK_PATH/toolchains/llvm/prebuilt/linux-x86_64/bin/llvm-ar'
           strip = '$NDK_PATH/toolchains/llvm/prebuilt/linux-x86_64/bin/llvm-strip'
+          pkg-config = 'pkg-config'
           llvm-config = '$HOME/llvm-android/bin/llvm-config'
 
           [host_machine]
@@ -69,13 +65,37 @@ jobs:
           endian = 'little'
           EOF
 
-      - name: Compilar Mesa Lavapipe
+      - name: Compilar libdrm estatico para Android
         run: |
-          cd mesa
-          meson subprojects download libdrm
+          DOM="gitlab.freedesktop.org"
+          git clone --depth 1 --branch libdrm-2.4.124 "https://${DOM}/mesa/drm.git"
+          cd drm
           meson setup build \
             --cross-file ../android-aarch64.txt \
-            --force-fallback-for=libdrm \
+            --prefix=$HOME/drm-android \
+            --default-library=static \
+            -Dintel=disabled \
+            -Dradeon=disabled \
+            -Damdgpu=disabled \
+            -Dnouveau=disabled \
+            -Dvmwgfx=disabled \
+            -Dfreedreno=disabled \
+            -Dvc4=disabled \
+            -Detnaviv=disabled \
+            -Dtegra=disabled \
+            -Dman-pages=disabled \
+            -Dvalgrind=disabled \
+            -Dtests=false
+          ninja -C build install
+
+      - name: Descargar y Compilar Mesa 26.0.0 Lavapipe
+        run: |
+          DOM="gitlab.freedesktop.org"
+          git clone --depth 1 --branch mesa-26.0.0 "https://${DOM}/mesa/mesa.git"
+          cd mesa
+          export PKG_CONFIG_LIBDIR="$HOME/drm-android/lib/pkgconfig:$HOME/drm-android/lib/aarch64-linux-android/pkgconfig"
+          meson setup build \
+            --cross-file ../android-aarch64.txt \
             -Dbuildtype=release \
             -Dplatforms=android \
             -Dplatform-sdk-version=35 \
@@ -89,19 +109,7 @@ jobs:
             -Dglx=disabled \
             -Dllvm=enabled \
             -Dshared-llvm=disabled \
-            -Dcpp_rtti=false \
-            -Dlibdrm:intel=disabled \
-            -Dlibdrm:radeon=disabled \
-            -Dlibdrm:amdgpu=disabled \
-            -Dlibdrm:nouveau=disabled \
-            -Dlibdrm:vmwgfx=disabled \
-            -Dlibdrm:freedreno=disabled \
-            -Dlibdrm:vc4=disabled \
-            -Dlibdrm:etnaviv=disabled \
-            -Dlibdrm:tegra=disabled \
-            -Dlibdrm:man-pages=disabled \
-            -Dlibdrm:valgrind=disabled \
-            -Dlibdrm:tests=false
+            -Dcpp_rtti=false
           ninja -C build
           $NDK_PATH/toolchains/llvm/prebuilt/linux-x86_64/bin/llvm-strip build/src/gallium/targets/lavapipe/libvulkan_lvp.so
 
