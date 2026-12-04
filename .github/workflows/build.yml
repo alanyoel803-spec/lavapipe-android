@@ -4,25 +4,20 @@ on:
   workflow_dispatch:
 
 jobs:
-  build:
+  build-llvm:
     runs-on: ubuntu-24.04
     steps:
-      - name: Instalar dependencias del sistema
+      - name: Instalar dependencias
         run: |
           sudo apt-get update
-          sudo apt-get install -y ninja-build python3-pip python3-mako python3-yaml glslang-tools bison flex curl cmake build-essential pkg-config
-          pip3 install --break-system-packages meson
-
-      - name: Configurar Android NDK preinstalado
-        run: |
-          echo "NDK_PATH=$ANDROID_NDK_LATEST_HOME" >> $GITHUB_ENV
+          sudo apt-get install -y ninja-build curl cmake build-essential
 
       - name: Cachear LLVM compilado
         id: cache-llvm
         uses: actions/cache@v4
         with:
           path: ~/llvm-android
-          key: llvm-19-android-arm64-v1
+          key: llvm-19-android-arm64-v3
 
       - name: Compilar LLVM estatico para Android arm64
         if: steps.cache-llvm.outputs.cache-hit != 'true'
@@ -30,7 +25,7 @@ jobs:
           gh repo clone llvm/llvm-project -- --depth 1 --branch llvmorg-19.1.7
           mkdir llvm-build && cd llvm-build
           cmake -G Ninja ../llvm-project/llvm \
-            -DCMAKE_TOOLCHAIN_FILE=$NDK_PATH/build/cmake/android.toolchain.cmake \
+            -DCMAKE_TOOLCHAIN_FILE=$ANDROID_NDK_LATEST_HOME/build/cmake/android.toolchain.cmake \
             -DANDROID_ABI=arm64-v8a \
             -DANDROID_PLATFORM=android-35 \
             -DCMAKE_BUILD_TYPE=Release \
@@ -47,16 +42,57 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
 
+  build-mesa:
+    needs: build-llvm
+    runs-on: ubuntu-24.04
+    steps:
+      - name: Instalar dependencias de Mesa
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y ninja-build python3-pip python3-mako python3-yaml glslang-tools bison flex curl cmake build-essential pkg-config
+          pip3 install --break-system-packages meson
+
+      - name: Restaurar cache de LLVM
+        uses: actions/cache@v4
+        with:
+          path: ~/llvm-android
+          key: llvm-19-android-arm64-v3
+
+      - name: Crear wrapper llvm-config para compilacion cruzada
+        run: |
+          mkdir -p $HOME/llvm-wrap
+          cat << 'EOF' > $HOME/llvm-wrap/llvm-config
+          #!/bin/bash
+          PREFIX="$HOME/llvm-android"
+          case "$1" in
+            --version) echo "19.1.7" ;;
+            --prefix) echo "$PREFIX" ;;
+            --includedir) echo "$PREFIX/include" ;;
+            --libdir) echo "$PREFIX/lib" ;;
+            --cflags|--cppflags|--cxxflags) echo "-I$PREFIX/include -D__STDC_CONSTANT_MACROS -D__STDC_FORMAT_MACROS -D__STDC_LIMIT_MACROS" ;;
+            --ldflags) echo "-L$PREFIX/lib" ;;
+            --libs|--libfiles) ls $PREFIX/lib/libLLVM*.a | tr '\n' ' ' ;;
+            --system-libs) echo "-lm -ldl" ;;
+            --has-rtti) echo "NO" ;;
+            --shared-mode) echo "static" ;;
+            --targets-built) echo "AArch64" ;;
+            --components) echo "all" ;;
+            *) echo "" ;;
+          esac
+          EOF
+          chmod +x $HOME/llvm-wrap/llvm-config
+
       - name: Configurar Cross-File para Android
         run: |
+          NDK="$ANDROID_NDK_LATEST_HOME"
           cat <<EOF > android-aarch64.txt
           [binaries]
-          c = '$NDK_PATH/toolchains/llvm/prebuilt/linux-x86_64/bin/aarch64-linux-android35-clang'
-          cpp = '$NDK_PATH/toolchains/llvm/prebuilt/linux-x86_64/bin/aarch64-linux-android35-clang++'
-          ar = '$NDK_PATH/toolchains/llvm/prebuilt/linux-x86_64/bin/llvm-ar'
-          strip = '$NDK_PATH/toolchains/llvm/prebuilt/linux-x86_64/bin/llvm-strip'
+          c = '$NDK/toolchains/llvm/prebuilt/linux-x86_64/bin/aarch64-linux-android35-clang'
+          cpp = '$NDK/toolchains/llvm/prebuilt/linux-x86_64/bin/aarch64-linux-android35-clang++'
+          ar = '$NDK/toolchains/llvm/prebuilt/linux-x86_64/bin/llvm-ar'
+          strip = '$NDK/toolchains/llvm/prebuilt/linux-x86_64/bin/llvm-strip'
           pkg-config = 'pkg-config'
-          llvm-config = '$HOME/llvm-android/bin/llvm-config'
+          llvm-config = '$HOME/llvm-wrap/llvm-config'
 
           [host_machine]
           system = 'android'
@@ -111,7 +147,7 @@ jobs:
             -Dshared-llvm=disabled \
             -Dcpp_rtti=false
           ninja -C build
-          $NDK_PATH/toolchains/llvm/prebuilt/linux-x86_64/bin/llvm-strip build/src/gallium/targets/lavapipe/libvulkan_lvp.so
+          $ANDROID_NDK_LATEST_HOME/toolchains/llvm/prebuilt/linux-x86_64/bin/llvm-strip build/src/gallium/targets/lavapipe/libvulkan_lvp.so
 
       - name: Subir archivo compilado
         uses: actions/upload-artifact@v4
